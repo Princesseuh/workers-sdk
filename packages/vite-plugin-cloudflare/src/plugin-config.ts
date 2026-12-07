@@ -93,6 +93,18 @@ interface Experimental {
 	headersAndRedirectsDevModeSupport?: boolean;
 	/** Experimental support for a dedicated prerender Worker */
 	prerenderWorker?: PrerenderWorkerConfig;
+	/**
+	 * Experimental support for sharing local storage (KV, D1, R2, and other
+	 * resources supported by Miniflare's shared storage) between several
+	 * `vite preview` servers that use the same persisted state, for example
+	 * when prerendering with multiple preview servers in parallel.
+	 *
+	 * Each preview server keeps resources that cannot be shared, such as the
+	 * Cache API and Durable Objects, in its own temporary directory that is
+	 * removed when the server closes. Has no effect when `persistState` is
+	 * `false`.
+	 */
+	sharedPreviewStorage?: boolean;
 }
 
 type FilteredEntryWorkerConfig = Omit<
@@ -139,7 +151,10 @@ export interface Worker {
 interface BaseResolvedConfig {
 	persistState: PersistState;
 	inspectorPort: number | false | undefined;
-	experimental: Pick<Experimental, "headersAndRedirectsDevModeSupport">;
+	experimental: Pick<
+		Experimental,
+		"headersAndRedirectsDevModeSupport" | "sharedPreviewStorage"
+	>;
 	remoteBindings: boolean;
 	tunnel: TunnelConfig;
 }
@@ -336,6 +351,7 @@ export async function resolvePluginConfig(
 		experimental: {
 			headersAndRedirectsDevModeSupport:
 				pluginConfig.experimental?.headersAndRedirectsDevModeSupport,
+			sharedPreviewStorage: pluginConfig.experimental?.sharedPreviewStorage,
 		},
 	};
 	const root = userConfig.root ? path.resolve(userConfig.root) : process.cwd();

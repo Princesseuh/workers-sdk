@@ -1,3 +1,7 @@
+import * as fsp from "node:fs/promises";
+import * as os from "node:os";
+import * as path from "node:path";
+import { removeDir } from "@cloudflare/workers-utils";
 import { buildPublicUrl, Request as MiniflareRequest } from "miniflare";
 import colors from "picocolors";
 import { getDockerPath, prepareContainerImagesForVite } from "../containers";
@@ -16,15 +20,30 @@ export const previewPlugin = createPlugin("preview", (ctx) => {
 			assertIsPreview(ctx);
 
 			const dockerPath = getDockerPath();
+			const { experimental, persistState } = ctx.resolvedPluginConfig;
+			// Preview servers sharing storage each need their own directory for the
+			// resources that cannot be shared
+			const isolatedResourcePersistencePath =
+				experimental.sharedPreviewStorage && persistState !== false
+					? await fsp.mkdtemp(path.join(os.tmpdir(), "vite-plugin-cloudflare-"))
+					: undefined;
+
 			// Ensure Miniflare is disposed when the preview server is closed during prerendering
 			const closePreviewServer =
 				vitePreviewServer.close.bind(vitePreviewServer);
 			vitePreviewServer.close = async () => {
 				await Promise.all([ctx.disposeMiniflare(), closePreviewServer()]);
+				if (isolatedResourcePersistencePath !== undefined) {
+					await removeDir(isolatedResourcePersistencePath);
+				}
 			};
 
 			const { miniflareOptions, containerOptionsByWorker } =
-				await getPreviewMiniflareOptions(ctx, vitePreviewServer);
+				await getPreviewMiniflareOptions(
+					ctx,
+					vitePreviewServer,
+					isolatedResourcePersistencePath
+				);
 
 			await ctx.startOrUpdateMiniflare(miniflareOptions);
 
