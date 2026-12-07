@@ -799,9 +799,14 @@ export async function getMiniflareManifest(
 	};
 }
 
+/**
+ * @param isolatedResourcePersistencePath - When set, enables Miniflare's shared
+ * storage, keeping resources that cannot be shared in this directory.
+ */
 export async function getPreviewMiniflareOptions(
 	ctx: PreviewPluginContext,
-	vitePreviewServer: vite.PreviewServer
+	vitePreviewServer: vite.PreviewServer,
+	isolatedResourcePersistencePath?: string
 ): Promise<{
 	miniflareOptions: Extract<MiniflareOptions, { workers: WorkerOptions[] }>;
 	containerOptions: ContainerDevOptions[] | undefined;
@@ -951,6 +956,10 @@ export async function getPreviewMiniflareOptions(
 			resolvedViteConfig.root,
 			resolvedPluginConfig.persistState
 		),
+		...(isolatedResourcePersistencePath !== undefined && {
+			unsafeEnableSharedStorage: true,
+			isolatedResourcePersistencePath,
+		}),
 		resourceTmpPath: path.resolve(resolvedViteConfig.root, ".cloudflare/tmp"),
 		containerEngine,
 		workers,

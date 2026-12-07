@@ -1,4 +1,8 @@
+import * as fsp from "node:fs/promises";
+import * as os from "node:os";
+import * as path from "node:path";
 import { prepareContainerImagesForCfConfig } from "@cloudflare/containers-shared";
+import { removeDir, removeDirSync } from "@cloudflare/workers-utils";
 import { getDockerPath } from "@cloudflare/workers-utils/docker-path";
 import { buildPublicUrl } from "miniflare";
 import colors from "picocolors";
@@ -6,7 +10,7 @@ import { assertIsPreview } from "../context";
 import { getPreviewMiniflareOptions } from "../miniflare-options";
 import { createRequestHandler } from "../request-handler";
 import { handleWebSocket } from "../websockets";
-import type { PluginContext } from "../context";
+import type { PluginContext, PreviewPluginContext } from "../context";
 import type * as vite from "vite";
 
 /** Configure the Cloudflare runtime for Vite preview. */
@@ -16,14 +20,22 @@ export async function configurePreviewServer(
 ) {
 	assertIsPreview(ctx);
 
+	const isolatedResourcePersistencePath =
+		await createIsolatedResourcePersistencePath(ctx);
+
 	// Ensure Miniflare is disposed when the preview server is closed during prerendering
 	const closePreviewServer = vitePreviewServer.close.bind(vitePreviewServer);
 	vitePreviewServer.close = async () => {
 		await Promise.all([ctx.disposeMiniflare(), closePreviewServer()]);
+		await isolatedResourcePersistencePath?.remove();
 	};
 
 	const { miniflareOptions, containerOptions } =
-		await getPreviewMiniflareOptions(ctx, vitePreviewServer);
+		await getPreviewMiniflareOptions(
+			ctx,
+			vitePreviewServer,
+			isolatedResourcePersistencePath?.path
+		);
 	await ctx.startOrUpdateMiniflare(miniflareOptions);
 
 	if (containerOptions !== undefined) {
@@ -69,4 +81,33 @@ export async function configurePreviewServer(
 			return ctx.miniflare.dispatchFetch(request, { redirect: "manual" });
 		})
 	);
+}
+
+/**
+ * Preview servers sharing storage each need their own directory for the
+ * resources that cannot be shared.
+ */
+async function createIsolatedResourcePersistencePath(
+	ctx: PreviewPluginContext
+): Promise<{ path: string; remove: () => Promise<void> } | undefined> {
+	const { experimental, persistState } = ctx.resolvedPluginConfig;
+	if (!experimental.sharedPreviewStorage || persistState === false) {
+		return;
+	}
+
+	const isolatedPath = await fsp.mkdtemp(
+		path.join(os.tmpdir(), "vite-plugin-cloudflare-")
+	);
+	// Also remove the directory when the process exits without closing the
+	// server, for example when Miniflare handles Ctrl+C
+	const removeOnExit = () => removeDirSync(isolatedPath);
+	process.on("exit", removeOnExit);
+
+	return {
+		path: isolatedPath,
+		async remove() {
+			process.off("exit", removeOnExit);
+			await removeDir(isolatedPath);
+		},
+	};
 }
