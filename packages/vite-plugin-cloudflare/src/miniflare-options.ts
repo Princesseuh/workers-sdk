@@ -727,9 +727,14 @@ function getPreviewModules(
 	} satisfies Pick<V4WorkerOptions, "rootPath" | "modules">;
 }
 
+/**
+ * @param isolatedResourcePersistencePath - When set, enables Miniflare's shared
+ * storage, keeping resources that cannot be shared in this directory.
+ */
 export async function getPreviewMiniflareOptions(
 	ctx: PreviewPluginContext,
-	vitePreviewServer: vite.PreviewServer
+	vitePreviewServer: vite.PreviewServer,
+	isolatedResourcePersistencePath?: string
 ): Promise<{
 	miniflareOptions: Extract<MiniflareOptions, { workers: WorkerOptions[] }>;
 	containerOptionsByWorker: ContainerOptionsByWorker;
@@ -882,11 +887,20 @@ export async function getPreviewMiniflareOptions(
 		workers,
 	};
 
+	const miniflareOptions = convertV4MiniflareOptions(
+		v4MiniflareOptions
+	) as Extract<MiniflareOptions, { workers: WorkerOptions[] }>;
+
 	return {
-		miniflareOptions: convertV4MiniflareOptions(v4MiniflareOptions) as Extract<
-			MiniflareOptions,
-			{ workers: WorkerOptions[] }
-		>,
+		miniflareOptions:
+			isolatedResourcePersistencePath === undefined
+				? miniflareOptions
+				: {
+						...miniflareOptions,
+						// Shared storage has no v4 equivalent, so it is set after conversion
+						unsafeEnableSharedStorage: true,
+						isolatedResourcePersistencePath,
+					},
 		containerOptionsByWorker,
 	};
 }
